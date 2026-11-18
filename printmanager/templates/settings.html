@@ -50,4 +50,46 @@
             onclick="return confirm('Go back to the SPOOLMAN_URL and SPOOLMAN_LOCATION environment values?')">Reset to environment defaults</button>
   </div>
 </form>
+
+<form class="panel stack" method="post" action="{{ url_for('settings.save_notifications') }}">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <h2>Notifications for {{ g.user.username }}</h2>
+  <p class="muted">Get told when <em>someone else</em> adds something to the queue. You're never notified about your own additions. These settings belong to your login only.</p>
+
+  <fieldset class="stack">
+    <legend>Pushover</legend>
+    <label>User key
+      <input type="text" name="pushover_user" value="{{ notify_row.pushover_user if notify_row }}" maxlength="50" autocomplete="off" spellcheck="false">
+    </label>
+    <label>Application token
+      <input type="password" name="pushover_token" value="" maxlength="50" autocomplete="new-password" spellcheck="false"
+             placeholder="{{ 'saved - leave blank to keep it' if notify_row and notify_row.pushover_token else '' }}">
+    </label>
+    <p class="muted">Your user key is on the pushover.net home page. Create an application there (free) to get a token for this app.</p>
+    {% if notify_row and notify_row.pushover_token %}
+    <label class="radio"><input type="checkbox" name="remove_pushover" value="1"> Remove my saved Pushover details</label>
+    {% endif %}
+  </fieldset>
+
+  <fieldset class="stack">
+    <legend>Webhook</legend>
+    <label>Address
+      <input type="url" name="webhook_url" value="{{ notify_row.webhook_url if notify_row }}" maxlength="500" placeholder="http://homeassistant.local:8123/api/webhook/...">
+    </label>
+    <p class="muted">Receives a JSON POST: <code>event</code>, <code>item</code>, <code>part</code>, <code>quantity</code>, <code>color</code>, <code>queued_by</code>, <code>message</code>, <code>url</code>. Clear the box to turn it off.</p>
+  </fieldset>
+
+  <label>Address you open Print Manager at <span class="muted">(used for the link in messages)</span>
+    <input type="url" name="public_url" value="{{ public_url }}" maxlength="200" placeholder="http://192.168.1.20:8000">
+  </label>
+
+  {% if notify_row and notify_row.last_at %}
+  <p class="{{ 'status-ok' if notify_row.last_status == 'sent' else 'status-bad' }}">Last notification {{ notify_row.last_at|localtime }}: {{ notify_row.last_status }}</p>
+  {% endif %}
+
+  <div class="actions">
+    <button class="btn btn-primary" type="submit">Save notifications</button>
+    <button class="btn" type="submit" formaction="{{ url_for('settings.test_notifications') }}">Send test</button>
+  </div>
+</form>
 {% endblock %}

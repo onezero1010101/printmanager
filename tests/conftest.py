@@ -83,3 +83,59 @@ def spoolman_server():
     ])
     yield server
     server.stop()
+
+
+@pytest.fixture
+def bob(app):
+    s = Session(app.test_client())
+    s.login("bob", "pw-bob")
+    return s
+
+
+@pytest.fixture
+def notify_server(app):
+    """Fake Pushover + webhook receiver. Requests are recorded in .requests."""
+    import json
+    import threading
+    import urllib.request
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from urllib.parse import parse_qs
+
+    from printmanager import notify
+
+    class Server:
+        requests = []
+        fail_with = None   # e.g. 500 to make every call fail
+
+    server = Server()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
+            parsed = parse_qs(body) if self.path.startswith("/pushover") else json.loads(body)
+            server.requests.append((self.path, parsed, dict(self.headers)))
+            if server.fail_with:
+                self.send_response(server.fail_with)
+                self.end_headers()
+                return
+            reply = b'{"status":1}' if self.path.startswith("/pushover") else b"ok"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(reply)))
+            self.end_headers()
+            self.wfile.write(reply)
+
+        def log_message(self, *args):
+            pass
+
+    httpd = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_port}"
+    server.pushover_url = base + "/pushover"
+    server.webhook_url = base + "/hook"
+    app.config["PUSHOVER_API_URL"] = server.pushover_url
+    original = notify._opener
+    notify._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    yield server
+    notify._opener = original
+    httpd.shutdown()
+    httpd.server_close()

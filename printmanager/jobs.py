@@ -3,7 +3,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import login_required, safe_path
 from .db import get_db, utcnow
 from .files import COVER_ID_SQL, FIRST_MODEL_ID_SQL
-from . import spoolman
+from . import notify, spoolman
 
 bp = Blueprint("jobs", __name__)
 
@@ -111,7 +111,9 @@ def add_to_queue(item_id):
         (item_id, quantity, notes, g.user["id"], utcnow(), file_id, file_name,
          filament["name"], filament["material"], filament["color"]),
     )
+    new_job = db.execute("SELECT last_insert_rowid()").fetchone()[0]
     db.commit()
+    notify.notify_queued(new_job, g.user)
     what = f"{item['name']} ({file_name})" if file_name else item["name"]
     flash(f"Added {quantity} x {what} to the queue.", "success")
     return redirect(back)
@@ -141,7 +143,9 @@ def print_again(job_id):
          job["file_name"], job["filament_name"], job["filament_material"],
          job["filament_color"]),
     )
+    new_job = db.execute("SELECT last_insert_rowid()").fetchone()[0]
     db.commit()
+    notify.notify_queued(new_job, g.user)
     what = f"{job['item_name']} ({job['file_name']})" if job["file_name"] else job["item_name"]
     flash(f"Added {quantity} x {what} to the queue.", "success")
     return redirect(back)

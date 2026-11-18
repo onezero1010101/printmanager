@@ -90,3 +90,13 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+-- Where to tell each person when someone else adds to the queue (see notify.py).
+CREATE TABLE IF NOT EXISTS notify_settings (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    pushover_user TEXT NOT NULL DEFAULT '',
+    pushover_token TEXT NOT NULL DEFAULT '',
+    webhook_url TEXT NOT NULL DEFAULT '',
+    last_status TEXT NOT NULL DEFAULT '',
+    last_at TEXT
+);

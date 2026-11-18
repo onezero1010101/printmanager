@@ -1,7 +1,10 @@
 """Settings page. Values saved here override the environment defaults."""
-from flask import Blueprint, current_app, flash, redirect, render_template, request, url_for
+import re
+
+from flask import Blueprint, current_app, flash, g, redirect, render_template, request, url_for
 
 from .auth import login_required
+from . import notify
 from .db import get_db
 
 bp = Blueprint("settings", __name__)
@@ -154,4 +157,77 @@ def index():
         bed_y=get_setting("BED_Y"),
         bed_z=get_setting("BED_Z"),
         bed_margin=get_setting("BED_MARGIN") or f"{DEFAULT_MARGIN:g}",
+        notify_row=notify_row(),
+        public_url=get_setting("PUBLIC_URL"),
     )
+
+
+def notify_row():
+    return get_db().execute(
+        "SELECT * FROM notify_settings WHERE user_id = ?", (g.user["id"],)
+    ).fetchone()
+
+
+KEY_PATTERN = re.compile(r"^[A-Za-z0-9]{20,50}$")
+
+
+@bp.post("/settings/notifications")
+@login_required
+def save_notifications():
+    db = get_db()
+    existing = notify_row()
+    old_token = existing["pushover_token"] if existing else ""
+    user_key = request.form.get("pushover_user", "").strip()
+    token = request.form.get("pushover_token", "").strip() or old_token
+    webhook = request.form.get("webhook_url", "").strip()
+    public = request.form.get("public_url", "").strip().rstrip("/")
+    if request.form.get("remove_pushover"):
+        user_key = token = ""
+
+    problem = None
+    if bool(user_key) != bool(token):
+        problem = "Pushover needs both your user key and an application token."
+    elif user_key and not (KEY_PATTERN.match(user_key) and KEY_PATTERN.match(token)):
+        problem = "The Pushover keys should be letters and numbers only (about 30 characters)."
+    elif webhook and not notify.valid_webhook_url(webhook):
+        problem = "The webhook address must start with http:// or https://"
+    elif public and not (public.lower().startswith(("http://", "https://")) and len(public) <= 200):
+        problem = "The app address must start with http:// or https://"
+    if problem:
+        flash(problem, "error")
+        return redirect(url_for("settings.index"))
+
+    db.execute(
+        "INSERT INTO notify_settings (user_id, pushover_user, pushover_token, webhook_url)"
+        " VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET"
+        " pushover_user = excluded.pushover_user, pushover_token = excluded.pushover_token,"
+        " webhook_url = excluded.webhook_url",
+        (g.user["id"], user_key, token, webhook),
+    )
+    db.execute(
+        "INSERT INTO settings (key, value) VALUES ('PUBLIC_URL', ?)"
+        " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (public,),
+    )
+    db.commit()
+    flash("Notification settings saved.", "success")
+    return redirect(url_for("settings.index"))
+
+
+@bp.post("/settings/notifications/test")
+@login_required
+def test_notifications():
+    row = notify_row()
+    if row is None or not (
+        (row["pushover_user"] and row["pushover_token"]) or row["webhook_url"]
+    ):
+        flash("Save a Pushover key or a webhook address first.", "error")
+        return redirect(url_for("settings.index"))
+    link = notify.base_url() + url_for("inventory.index")
+    message = "Test notification from Print Manager."
+    payload = {"event": "test", "message": message, "queued_by": g.user["username"], "url": link}
+    results = notify.deliver(row, "Print Manager test", message, link, payload)
+    notify.record(g.user["id"], results)
+    for name, ok, text in results:
+        flash(f"{name}: {'test sent' if ok else text}.", "success" if ok else "error")
+    return redirect(url_for("settings.index"))

@@ -41,6 +41,8 @@ def create_app(test_config=None):
         SPOOLMAN_URL=os.environ.get("SPOOLMAN_URL", ""),
         SPOOLMAN_LOCATION=os.environ.get("SPOOLMAN_LOCATION", ""),
         # Spools with less than this many grams left are marked "low".
+        # Address people open the app at, used for links in notifications.
+        PUBLIC_URL=os.environ.get("PUBLIC_URL", ""),
         LOW_SPOOL_GRAMS=os.environ.get("LOW_SPOOL_GRAMS", "100"),
         # Printer build volume in mm; models are checked against it (blank = no check).
         BED_X=os.environ.get("BED_X", ""),
